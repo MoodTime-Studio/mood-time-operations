@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getMyChannel, getTopVideos } from "@/lib/youtube";
-import { getDateRange } from "@/lib/dateRange";
+import { resolveDateRange } from "@/lib/dateRange";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -10,9 +10,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
   }
 
-  const range = request.nextUrl.searchParams.get("range") ?? "28";
   const limit = Number(request.nextUrl.searchParams.get("limit") ?? "200");
-  const { startDate, endDate } = getDateRange(range);
+  const { startDate, endDate } = resolveDateRange(
+    request.nextUrl.searchParams.get("start"),
+    request.nextUrl.searchParams.get("end")
+  );
 
   try {
     const channel = await getMyChannel(session.accessToken);

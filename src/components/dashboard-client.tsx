@@ -15,6 +15,8 @@ import {
   YAxis,
 } from "recharts";
 import type { ChannelSummary, DailyMetric, VideoPerformance } from "@/lib/youtube";
+import { presetRange, type DateRange } from "@/lib/dateRange";
+import { DateRangeMenu } from "@/components/date-range-menu";
 
 interface OverviewResponse {
   channel: ChannelSummary;
@@ -29,13 +31,6 @@ interface VideosResponse {
   videos: VideoPerformance[];
   error?: string;
 }
-
-const RANGE_OPTIONS = [
-  { label: "7日間", value: "7" },
-  { label: "28日間", value: "28" },
-  { label: "90日間", value: "90" },
-  { label: "全期間", value: "all" },
-];
 
 interface ColumnConfig {
   key: keyof VideoPerformance | "title";
@@ -69,7 +64,8 @@ const VIDEO_COLUMNS: ColumnConfig[] = [
 
 export function DashboardClient() {
   const { data: session } = useSession();
-  const [range, setRange] = useState("28");
+  const [dateRange, setDateRange] = useState<DateRange>(() => presetRange(28));
+  const [rangeLabel, setRangeLabel] = useState("過去28日間");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [videosData, setVideosData] = useState<VideosResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,9 +82,10 @@ export function DashboardClient() {
       setError(null);
 
       try {
+        const params = `start=${dateRange.startDate}&end=${dateRange.endDate}`;
         const [overviewRes, videosRes]: [OverviewResponse, VideosResponse] = await Promise.all([
-          fetch(`/api/analytics/overview?range=${range}`).then((r) => r.json()),
-          fetch(`/api/analytics/videos?range=${range}`).then((r) => r.json()),
+          fetch(`/api/analytics/overview?${params}`).then((r) => r.json()),
+          fetch(`/api/analytics/videos?${params}`).then((r) => r.json()),
         ]);
         if (cancelled) return;
         if (overviewRes.error) throw new Error(overviewRes.error);
@@ -109,7 +106,7 @@ export function DashboardClient() {
     return () => {
       cancelled = true;
     };
-  }, [range]);
+  }, [dateRange]);
 
   const totals = useMemo(() => {
     if (!overview) return null;
@@ -157,21 +154,13 @@ export function DashboardClient() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex rounded-full border border-neutral-700 bg-neutral-900 p-1">
-            {RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                onClick={() => setRange(opt.value)}
-                className={`rounded-full px-3 py-1 text-sm font-medium transition ${
-                  range === opt.value
-                    ? "bg-indigo-500 text-white"
-                    : "text-neutral-300 hover:text-white"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <DateRangeMenu
+            label={rangeLabel}
+            onSelect={(range, label) => {
+              setDateRange(range);
+              setRangeLabel(label);
+            }}
+          />
           <button
             onClick={() => signOut()}
             className="text-sm text-neutral-300 hover:text-white"
