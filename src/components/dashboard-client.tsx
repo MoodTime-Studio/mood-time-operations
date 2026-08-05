@@ -47,18 +47,6 @@ interface ColumnConfig {
 const VIDEO_COLUMNS: ColumnConfig[] = [
   { key: "views", label: "視聴回数", default: true, format: (v) => formatNumber(v.views) },
   {
-    key: "impressions",
-    label: "インプレッション",
-    default: false,
-    format: (v) => (v.impressions > 0 ? formatNumber(v.impressions) : "-"),
-  },
-  {
-    key: "clickThroughRate",
-    label: "クリック率(CTR)",
-    default: true,
-    format: (v) => (v.impressions > 0 ? `${v.clickThroughRate.toFixed(1)}%` : "-"),
-  },
-  {
     key: "averageViewDuration",
     label: "平均視聴時間",
     default: true,

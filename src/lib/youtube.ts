@@ -99,8 +99,6 @@ export interface VideoPerformance {
   estimatedMinutesWatched: number;
   averageViewDuration: number;
   averageViewPercentage: number;
-  impressions: number;
-  clickThroughRate: number;
   likes: number;
   comments: number;
   subscribersGained: number;
@@ -141,36 +139,6 @@ export async function getTopVideos(
 
   const videoIds = rows.map((row) => String(row[0]));
 
-  // Impressions/CTR live in a separate metric group that Analytics rejects
-  // when combined with the metrics above, so they are fetched independently.
-  const impressionsByVideoId = new Map<string, { impressions: number; clickThroughRate: number }>();
-  try {
-    const impressionsRes = await youtubeAnalytics.reports.query({
-      ids: `channel==${channelId}`,
-      startDate,
-      endDate,
-      metrics: "impressions,impressionClickThroughRate",
-      dimensions: "video",
-      maxResults,
-    });
-    for (const row of impressionsRes.data.rows ?? []) {
-      impressionsByVideoId.set(String(row[0]), {
-        impressions: Number(row[1] ?? 0),
-        clickThroughRate: Number(row[2] ?? 0) * 100,
-      });
-    }
-  } catch (err) {
-    const gaxiosError = err as {
-      message?: string;
-      response?: { data?: unknown };
-    };
-    console.warn(
-      "インプレッション/CTRの取得に失敗しました",
-      gaxiosError?.message,
-      JSON.stringify(gaxiosError?.response?.data)
-    );
-  }
-
   const youtube = google.youtube({ version: "v3", auth: getAuthClient(accessToken) });
   type VideoMeta = {
     title?: string | null;
@@ -202,7 +170,6 @@ export async function getTopVideos(
   return rows.map((row) => {
     const videoId = String(row[0]);
     const meta = metaById.get(videoId);
-    const impression = impressionsByVideoId.get(videoId);
 
     return {
       videoId,
@@ -213,8 +180,6 @@ export async function getTopVideos(
       estimatedMinutesWatched: Number(row[2] ?? 0),
       averageViewDuration: Number(row[3] ?? 0),
       averageViewPercentage: Number(row[4] ?? 0),
-      impressions: impression?.impressions ?? 0,
-      clickThroughRate: impression?.clickThroughRate ?? 0,
       likes: meta?.likeCount ?? 0,
       comments: meta?.commentCount ?? 0,
       subscribersGained: Number(row[5] ?? 0),
