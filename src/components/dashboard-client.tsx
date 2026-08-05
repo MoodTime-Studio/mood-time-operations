@@ -726,18 +726,26 @@ export function DashboardClient() {
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart
                       data={retentionPoints.map((p) => ({
-                        elapsed: Math.round(p.elapsedVideoTimeRatio * 100),
+                        elapsedSeconds:
+                          retentionVideo.durationSeconds > 0
+                            ? Math.round(p.elapsedVideoTimeRatio * retentionVideo.durationSeconds)
+                            : Math.round(p.elapsedVideoTimeRatio * 100),
                         retention: Math.round(p.audienceWatchRatio * 1000) / 10,
                       }))}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
                       <XAxis
-                        dataKey="elapsed"
+                        dataKey="elapsedSeconds"
                         stroke="#d4d4d8"
                         fontSize={12}
-                        unit="%"
+                        tickFormatter={
+                          retentionVideo.durationSeconds > 0
+                            ? formatDuration
+                            : (v: number) => `${v}%`
+                        }
                         label={{
-                          value: "動画の経過位置",
+                          value:
+                            retentionVideo.durationSeconds > 0 ? "再生位置" : "動画の経過位置",
                           position: "insideBottom",
                           offset: -5,
                           fill: "#a3a3a3",
@@ -749,7 +757,11 @@ export function DashboardClient() {
                         labelStyle={{ color: "#f4f4f5" }}
                         itemStyle={{ color: "#f4f4f5" }}
                         formatter={(value) => [`${value}%`, "視聴維持率"]}
-                        labelFormatter={(label) => `動画の${label}%地点`}
+                        labelFormatter={(label) =>
+                          retentionVideo.durationSeconds > 0
+                            ? `再生位置 ${formatDuration(Number(label))}`
+                            : `動画の${label}%地点`
+                        }
                       />
                       <Line
                         type="monotone"

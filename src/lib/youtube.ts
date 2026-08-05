@@ -95,6 +95,7 @@ export interface VideoPerformance {
   title: string;
   thumbnailUrl: string;
   publishedAt: string;
+  durationSeconds: number;
   views: number;
   estimatedMinutesWatched: number;
   averageViewDuration: number;
@@ -103,6 +104,16 @@ export interface VideoPerformance {
   comments: number;
   subscribersGained: number;
   estimatedRevenue: number;
+}
+
+function parseIso8601Duration(duration: string | null | undefined): number {
+  if (!duration) return 0;
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration);
+  if (!match) return 0;
+  const hours = Number(match[1] ?? 0);
+  const minutes = Number(match[2] ?? 0);
+  const seconds = Number(match[3] ?? 0);
+  return hours * 3600 + minutes * 60 + seconds;
 }
 
 export interface TopVideosResult {
@@ -168,13 +179,14 @@ export async function getTopVideos(
     publishedAt?: string | null;
     likeCount: number;
     commentCount: number;
+    durationSeconds: number;
   };
   const metaById = new Map<string, VideoMeta>();
 
   for (let i = 0; i < videoIds.length; i += 50) {
     const chunk = videoIds.slice(i, i + 50);
     const videosRes = await youtube.videos.list({
-      part: ["snippet", "statistics"],
+      part: ["snippet", "statistics", "contentDetails"],
       id: chunk,
     });
     for (const item of videosRes.data.items ?? []) {
@@ -185,6 +197,7 @@ export async function getTopVideos(
         publishedAt: item.snippet?.publishedAt,
         likeCount: Number(item.statistics?.likeCount ?? 0),
         commentCount: Number(item.statistics?.commentCount ?? 0),
+        durationSeconds: parseIso8601Duration(item.contentDetails?.duration),
       });
     }
   }
@@ -198,6 +211,7 @@ export async function getTopVideos(
       title: meta?.title ?? "(削除済みまたは非公開の動画)",
       thumbnailUrl: meta?.thumbnails?.medium?.url ?? meta?.thumbnails?.default?.url ?? "",
       publishedAt: meta?.publishedAt ?? "",
+      durationSeconds: meta?.durationSeconds ?? 0,
       views: Number(row[1] ?? 0),
       estimatedMinutesWatched: Number(row[2] ?? 0),
       averageViewDuration: Number(row[3] ?? 0),
