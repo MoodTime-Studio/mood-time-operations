@@ -14,8 +14,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { ChannelSummary, DailyMetric, VideoPerformance } from "@/lib/youtube";
-import { presetRange, type DateRange } from "@/lib/dateRange";
+import type {
+  ChannelSummary,
+  CountryBreakdown,
+  DailyMetric,
+  TrafficSourceBreakdown,
+  VideoPerformance,
+} from "@/lib/youtube";
+import { presetRange, previousPeriodRange, type DateRange } from "@/lib/dateRange";
 import { DateRangeMenu } from "@/components/date-range-menu";
 
 interface OverviewResponse {
@@ -29,6 +35,16 @@ interface OverviewResponse {
 interface VideosResponse {
   dateRange: { startDate: string; endDate: string };
   videos: VideoPerformance[];
+  error?: string;
+}
+
+interface TrafficSourcesResponse {
+  sources: TrafficSourceBreakdown[];
+  error?: string;
+}
+
+interface CountriesResponse {
+  countries: CountryBreakdown[];
   error?: string;
 }
 
@@ -62,6 +78,27 @@ const VIDEO_COLUMNS: ColumnConfig[] = [
   },
 ];
 
+type Totals = {
+  views: number;
+  minutesWatched: number;
+  subscribersGained: number;
+  subscribersLost: number;
+  revenue: number;
+};
+
+function sumDaily(daily: DailyMetric[]): Totals {
+  return daily.reduce(
+    (acc, day) => ({
+      views: acc.views + day.views,
+      minutesWatched: acc.minutesWatched + day.estimatedMinutesWatched,
+      subscribersGained: acc.subscribersGained + day.subscribersGained,
+      subscribersLost: acc.subscribersLost + day.subscribersLost,
+      revenue: acc.revenue + day.estimatedRevenue,
+    }),
+    { views: 0, minutesWatched: 0, subscribersGained: 0, subscribersLost: 0, revenue: 0 }
+  );
+}
+
 export function DashboardClient() {
   const { data: session } = useSession();
   const [dateRange, setDateRange] = useState<DateRange>(() => presetRange(28));
@@ -73,6 +110,21 @@ export function DashboardClient() {
   const [visibleColumns, setVisibleColumns] = useState<Set<string>>(
     new Set(VIDEO_COLUMNS.filter((c) => c.default).map((c) => c.key))
   );
+
+  const [showComparison, setShowComparison] = useState(false);
+  const [previousOverview, setPreviousOverview] = useState<OverviewResponse | null>(null);
+
+  const [showTrafficSources, setShowTrafficSources] = useState(false);
+  const [trafficSources, setTrafficSources] = useState<TrafficSourceBreakdown[] | null>(null);
+  const [trafficLoading, setTrafficLoading] = useState(false);
+
+  const [showCountries, setShowCountries] = useState(false);
+  const [countries, setCountries] = useState<CountryBreakdown[] | null>(null);
+  const [countriesLoading, setCountriesLoading] = useState(false);
+
+  const [videoSearch, setVideoSearch] = useState("");
+  const [sortKey, setSortKey] = useState<ColumnConfig["key"]>("views");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   useEffect(() => {
     let cancelled = false;
@@ -108,19 +160,113 @@ export function DashboardClient() {
     };
   }, [dateRange]);
 
-  const totals = useMemo(() => {
-    if (!overview) return null;
-    return overview.daily.reduce(
-      (acc, day) => ({
-        views: acc.views + day.views,
-        minutesWatched: acc.minutesWatched + day.estimatedMinutesWatched,
-        subscribersGained: acc.subscribersGained + day.subscribersGained,
-        subscribersLost: acc.subscribersLost + day.subscribersLost,
-        revenue: acc.revenue + day.estimatedRevenue,
-      }),
-      { views: 0, minutesWatched: 0, subscribersGained: 0, subscribersLost: 0, revenue: 0 }
-    );
-  }, [overview]);
+  useEffect(() => {
+    let cancelled = false;
+
+    const run = () => {
+      if (!showComparison) {
+        setPreviousOverview(null);
+        return;
+      }
+
+      const prev = previousPeriodRange(dateRange);
+
+      fetch(`/api/analytics/overview?start=${prev.startDate}&end=${prev.endDate}`)
+        .then((r) => r.json())
+        .then((res: OverviewResponse) => {
+          if (!cancelled && !res.error) setPreviousOverview(res);
+        })
+        .catch(() => {
+          /* comparison is a nice-to-have; ignore failures silently */
+        });
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showComparison, dateRange]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const run = () => {
+      if (!showTrafficSources) {
+        setTrafficSources(null);
+        return;
+      }
+
+      setTrafficLoading(true);
+
+      fetch(`/api/analytics/traffic-sources?start=${dateRange.startDate}&end=${dateRange.endDate}`)
+        .then((r) => r.json())
+        .then((res: TrafficSourcesResponse) => {
+          if (!cancelled && !res.error) setTrafficSources(res.sources);
+        })
+        .finally(() => {
+          if (!cancelled) setTrafficLoading(false);
+        });
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showTrafficSources, dateRange]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const run = () => {
+      if (!showCountries) {
+        setCountries(null);
+        return;
+      }
+
+      setCountriesLoading(true);
+
+      fetch(`/api/analytics/countries?start=${dateRange.startDate}&end=${dateRange.endDate}`)
+        .then((r) => r.json())
+        .then((res: CountriesResponse) => {
+          if (!cancelled && !res.error) setCountries(res.countries);
+        })
+        .finally(() => {
+          if (!cancelled) setCountriesLoading(false);
+        });
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showCountries, dateRange]);
+
+  const totals = useMemo(() => (overview ? sumDaily(overview.daily) : null), [overview]);
+  const previousTotals = useMemo(
+    () => (previousOverview ? sumDaily(previousOverview.daily) : null),
+    [previousOverview]
+  );
+
+  const displayedVideos = useMemo(() => {
+    if (!videosData) return [];
+    const search = videoSearch.trim().toLowerCase();
+    const filtered = search
+      ? videosData.videos.filter((v) => v.title.toLowerCase().includes(search))
+      : videosData.videos;
+
+    return [...filtered].sort((a, b) => {
+      let result: number;
+      if (sortKey === "title") {
+        result = a.title.localeCompare(b.title, "ja");
+      } else {
+        result = Number(a[sortKey] ?? 0) - Number(b[sortKey] ?? 0);
+      }
+      return sortDir === "asc" ? result : -result;
+    });
+  }, [videosData, videoSearch, sortKey, sortDir]);
 
   function toggleColumn(key: string) {
     setVisibleColumns((prev) => {
@@ -132,6 +278,35 @@ export function DashboardClient() {
       }
       return next;
     });
+  }
+
+  function toggleSort(key: ColumnConfig["key"]) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  }
+
+  function handleExportCsv() {
+    const columns = VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key));
+    const headers = ["動画タイトル", "動画URL", ...columns.map((c) => c.label)];
+    const rows = displayedVideos.map((v) => [
+      v.title,
+      `https://www.youtube.com/watch?v=${v.videoId}`,
+      ...columns.map((c) => c.format(v)),
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `video-performance-${dateRange.startDate}_${dateRange.endDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -170,6 +345,21 @@ export function DashboardClient() {
         </div>
       </header>
 
+      <div className="flex flex-wrap gap-2">
+        <ToggleButton active={showComparison} onClick={() => setShowComparison((v) => !v)}>
+          前期間と比較
+        </ToggleButton>
+        <ToggleButton
+          active={showTrafficSources}
+          onClick={() => setShowTrafficSources((v) => !v)}
+        >
+          トラフィックソース
+        </ToggleButton>
+        <ToggleButton active={showCountries} onClick={() => setShowCountries((v) => !v)}>
+          地域別
+        </ToggleButton>
+      </div>
+
       {error && (
         <div className="rounded-lg border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">
           {error}
@@ -185,10 +375,19 @@ export function DashboardClient() {
       {overview && totals && (
         <>
           <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <KpiCard label="視聴回数" value={formatNumber(totals.views)} />
+            <KpiCard
+              label="視聴回数"
+              value={formatNumber(totals.views)}
+              delta={showComparison ? calcDelta(totals.views, previousTotals?.views) : undefined}
+            />
             <KpiCard
               label="総再生時間"
               value={`${formatNumber(Math.round(totals.minutesWatched / 60))} 時間`}
+              delta={
+                showComparison
+                  ? calcDelta(totals.minutesWatched, previousTotals?.minutesWatched)
+                  : undefined
+              }
             />
             <KpiCard
               label="登録者増減"
@@ -196,11 +395,26 @@ export function DashboardClient() {
                 totals.subscribersGained - totals.subscribersLost
               )}`}
               sub={`獲得 ${formatNumber(totals.subscribersGained)} / 減少 ${formatNumber(totals.subscribersLost)}`}
+              delta={
+                showComparison
+                  ? calcDelta(
+                      totals.subscribersGained - totals.subscribersLost,
+                      previousTotals
+                        ? previousTotals.subscribersGained - previousTotals.subscribersLost
+                        : undefined
+                    )
+                  : undefined
+              }
             />
             <KpiCard
               label="推定収益"
               value={overview.revenueAvailable ? formatYen(totals.revenue) : "取得不可"}
               sub={overview.revenueAvailable ? undefined : "収益データへのアクセス権がありません"}
+              delta={
+                showComparison && overview.revenueAvailable
+                  ? calcDelta(totals.revenue, previousTotals?.revenue)
+                  : undefined
+              }
             />
           </section>
 
@@ -269,13 +483,43 @@ export function DashboardClient() {
             </div>
           </section>
 
+          {showTrafficSources && (
+            <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+              <h2 className="mb-4 text-sm font-medium text-neutral-200">トラフィックソース</h2>
+              {trafficLoading && <p className="text-sm text-neutral-400">読み込み中...</p>}
+              {!trafficLoading && trafficSources && (
+                <BreakdownList
+                  items={trafficSources.map((s) => ({ label: s.sourceLabel, views: s.views }))}
+                />
+              )}
+              {!trafficLoading && trafficSources?.length === 0 && (
+                <p className="text-sm text-neutral-400">この期間のデータがありません</p>
+              )}
+            </section>
+          )}
+
+          {showCountries && (
+            <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+              <h2 className="mb-4 text-sm font-medium text-neutral-200">地域別(上位10ヶ国)</h2>
+              {countriesLoading && <p className="text-sm text-neutral-400">読み込み中...</p>}
+              {!countriesLoading && countries && (
+                <BreakdownList
+                  items={countries.map((c) => ({ label: c.countryName, views: c.views }))}
+                />
+              )}
+              {!countriesLoading && countries?.length === 0 && (
+                <p className="text-sm text-neutral-400">この期間のデータがありません</p>
+              )}
+            </section>
+          )}
+
           <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-medium text-neutral-200">
                 動画別パフォーマンス
                 {videosData && `(${videosData.videos.length}本)`}
               </h2>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {VIDEO_COLUMNS.map((col) => (
                   <button
                     key={col.key}
@@ -289,22 +533,44 @@ export function DashboardClient() {
                     {col.label}
                   </button>
                 ))}
+                <button
+                  onClick={handleExportCsv}
+                  className="rounded-full border border-neutral-700 px-3 py-1 text-xs font-medium text-neutral-300 hover:border-neutral-500 hover:text-white"
+                >
+                  CSVをエクスポート
+                </button>
               </div>
             </div>
+            <input
+              type="text"
+              value={videoSearch}
+              onChange={(e) => setVideoSearch(e.target.value)}
+              placeholder="動画タイトルで検索..."
+              className="mb-4 w-full max-w-sm rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-500"
+            />
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="text-neutral-300">
                   <tr className="border-b border-neutral-700">
-                    <th className="py-2 pr-4 font-medium">動画</th>
+                    <SortableHeader
+                      label="動画"
+                      active={sortKey === "title"}
+                      dir={sortDir}
+                      onClick={() => toggleSort("title")}
+                    />
                     {VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key)).map((col) => (
-                      <th key={col.key} className="py-2 pr-4 font-medium">
-                        {col.label}
-                      </th>
+                      <SortableHeader
+                        key={col.key}
+                        label={col.label}
+                        active={sortKey === col.key}
+                        dir={sortDir}
+                        onClick={() => toggleSort(col.key)}
+                      />
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {videosData?.videos.map((video, i) => (
+                  {displayedVideos.map((video, i) => (
                     <tr
                       key={video.videoId}
                       className={`border-b border-neutral-800 ${i % 2 === 1 ? "bg-neutral-950/50" : ""}`}
@@ -338,6 +604,11 @@ export function DashboardClient() {
                   ))}
                 </tbody>
               </table>
+              {videosData && videosData.videos.length > 0 && displayedVideos.length === 0 && (
+                <p className="py-6 text-center text-neutral-400">
+                  検索条件に一致する動画がありません
+                </p>
+              )}
               {videosData?.videos.length === 0 && (
                 <p className="py-6 text-center text-neutral-400">
                   この期間の動画データがありません
@@ -351,14 +622,127 @@ export function DashboardClient() {
   );
 }
 
-function KpiCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function ToggleButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${
+        active
+          ? "border-indigo-500 bg-indigo-500 text-white"
+          : "border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-neutral-500 hover:text-white"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function SortableHeader({
+  label,
+  active,
+  dir,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  dir: "asc" | "desc";
+  onClick: () => void;
+}) {
+  return (
+    <th className="py-2 pr-4 font-medium">
+      <button
+        onClick={onClick}
+        className={`flex items-center gap-1 hover:text-white ${active ? "text-white" : ""}`}
+      >
+        {label}
+        {active && <span aria-hidden>{dir === "asc" ? "▲" : "▼"}</span>}
+      </button>
+    </th>
+  );
+}
+
+function BreakdownList({ items }: { items: { label: string; views: number }[] }) {
+  const total = items.reduce((sum, item) => sum + item.views, 0);
+  return (
+    <div className="space-y-2">
+      {items.map((item) => {
+        const pct = total > 0 ? (item.views / total) * 100 : 0;
+        return (
+          <div key={item.label} className="flex items-center gap-3 text-sm">
+            <span className="w-40 shrink-0 truncate text-neutral-300">{item.label}</span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-800">
+              <div
+                className="h-full rounded-full bg-indigo-500"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <span className="w-20 shrink-0 text-right text-neutral-200">
+              {formatNumber(item.views)}
+            </span>
+            <span className="w-14 shrink-0 text-right text-neutral-500">{pct.toFixed(1)}%</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  sub,
+  delta,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  delta?: number | null;
+}) {
   return (
     <div className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
       <p className="text-xs text-neutral-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-white">{value}</p>
+      <p className="mt-1 flex items-center gap-2 text-2xl font-semibold text-white">
+        {value}
+        {delta !== undefined && <DeltaBadge delta={delta} />}
+      </p>
       {sub && <p className="mt-1 text-xs text-neutral-400">{sub}</p>}
     </div>
   );
+}
+
+function DeltaBadge({ delta }: { delta: number | null }) {
+  if (delta === null) {
+    return (
+      <span className="rounded-full bg-neutral-700 px-2 py-0.5 text-xs font-medium text-neutral-200">
+        新規
+      </span>
+    );
+  }
+
+  const positive = delta >= 0;
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+        positive ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"
+      }`}
+    >
+      {positive ? "▲" : "▼"} {Math.abs(delta).toFixed(1)}%
+    </span>
+  );
+}
+
+function calcDelta(current: number, previous: number | undefined): number | null | undefined {
+  if (previous === undefined) return undefined;
+  if (previous === 0) return current === 0 ? 0 : null;
+  return ((current - previous) / previous) * 100;
 }
 
 function formatNumber(value: number): string {

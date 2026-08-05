@@ -57,3 +57,13 @@ export function monthRange(year: number, month: number): DateRange {
 export function formatDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
+
+export function previousPeriodRange(range: DateRange): DateRange {
+  const start = new Date(`${range.startDate}T00:00:00Z`);
+  const end = new Date(`${range.endDate}T00:00:00Z`);
+  const lengthMs = end.getTime() - start.getTime();
+  const prevEnd = new Date(start.getTime() - 24 * 60 * 60 * 1000);
+  const prevStart = new Date(prevEnd.getTime() - lengthMs);
+
+  return { startDate: formatDate(prevStart), endDate: formatDate(prevEnd) };
+}

@@ -186,3 +186,117 @@ export async function getTopVideos(
     };
   });
 }
+
+export interface TrafficSourceBreakdown {
+  source: string;
+  sourceLabel: string;
+  views: number;
+  estimatedMinutesWatched: number;
+}
+
+const TRAFFIC_SOURCE_LABELS: Record<string, string> = {
+  ADVERTISING: "広告",
+  ANNOTATION: "アノテーション",
+  CAMPAIGN_CARD: "キャンペーンカード",
+  END_SCREEN: "終了画面",
+  EXT_URL: "外部サイト・アプリ",
+  HASHTAGS: "ハッシュタグページ",
+  LIVE_REDIRECT: "ライブ配信のリダイレクト",
+  NOTIFICATION: "通知",
+  NO_LINK_EMBEDDED: "埋め込みプレーヤー",
+  NO_LINK_OTHER: "その他(直接アクセス等)",
+  PLAYLIST: "再生リスト",
+  PROMOTED: "プロモーション",
+  RELATED_VIDEO: "関連動画",
+  SUBSCRIBER: "登録チャンネルページ・フィード",
+  SOUND_PAGE: "サウンドページ",
+  SHORTS: "Shorts フィード",
+  YT_CHANNEL: "チャンネルページ",
+  YT_OTHER_PAGE: "YouTubeのその他のページ",
+  YT_PLAYLIST_PAGE: "再生リストページ",
+  YT_SEARCH: "YouTube検索",
+};
+
+export async function getTrafficSources(
+  accessToken: string,
+  channelId: string,
+  startDate: string,
+  endDate: string
+): Promise<TrafficSourceBreakdown[]> {
+  const youtubeAnalytics = google.youtubeAnalytics({
+    version: "v2",
+    auth: getAuthClient(accessToken),
+  });
+
+  const res = await youtubeAnalytics.reports.query({
+    ids: `channel==${channelId}`,
+    startDate,
+    endDate,
+    metrics: "views,estimatedMinutesWatched",
+    dimensions: "insightTrafficSourceType",
+    sort: "-views",
+    maxResults: 15,
+  });
+
+  const rows = res.data.rows ?? [];
+  return rows.map((row) => {
+    const source = String(row[0]);
+    return {
+      source,
+      sourceLabel: TRAFFIC_SOURCE_LABELS[source] ?? source,
+      views: Number(row[1] ?? 0),
+      estimatedMinutesWatched: Number(row[2] ?? 0),
+    };
+  });
+}
+
+export interface CountryBreakdown {
+  countryCode: string;
+  countryName: string;
+  views: number;
+  estimatedMinutesWatched: number;
+}
+
+const regionNames =
+  typeof Intl !== "undefined" && "DisplayNames" in Intl
+    ? new Intl.DisplayNames(["ja"], { type: "region" })
+    : null;
+
+export async function getCountryBreakdown(
+  accessToken: string,
+  channelId: string,
+  startDate: string,
+  endDate: string
+): Promise<CountryBreakdown[]> {
+  const youtubeAnalytics = google.youtubeAnalytics({
+    version: "v2",
+    auth: getAuthClient(accessToken),
+  });
+
+  const res = await youtubeAnalytics.reports.query({
+    ids: `channel==${channelId}`,
+    startDate,
+    endDate,
+    metrics: "views,estimatedMinutesWatched",
+    dimensions: "country",
+    sort: "-views",
+    maxResults: 10,
+  });
+
+  const rows = res.data.rows ?? [];
+  return rows.map((row) => {
+    const countryCode = String(row[0]);
+    let countryName = countryCode;
+    try {
+      countryName = regionNames?.of(countryCode) ?? countryCode;
+    } catch {
+      countryName = countryCode;
+    }
+    return {
+      countryCode,
+      countryName,
+      views: Number(row[1] ?? 0),
+      estimatedMinutesWatched: Number(row[2] ?? 0),
+    };
+  });
+}
