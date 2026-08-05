@@ -1,6 +1,11 @@
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Desktop = [Environment]::GetFolderPath("Desktop")
-$ShortcutPath = Join-Path $Desktop "MOODTIME Analytics.lnk"
+$ShortcutPath = Join-Path $Desktop "Moodscope.lnk"
+
+$OldShortcutPath = Join-Path $Desktop "MOODTIME Analytics.lnk"
+if (Test-Path $OldShortcutPath) {
+    Remove-Item $OldShortcutPath -Force
+}
 
 $WshShell = New-Object -ComObject WScript.Shell
 $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
