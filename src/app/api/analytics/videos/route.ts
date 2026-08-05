@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const channel = await getMyChannel(session.accessToken);
-    const videos = await getTopVideos(
+    const { videos, revenueAvailable } = await getTopVideos(
       session.accessToken,
       channel.id,
       startDate,
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       limit
     );
 
-    return NextResponse.json({ dateRange: { startDate, endDate }, videos });
+    return NextResponse.json({ dateRange: { startDate, endDate }, videos, revenueAvailable });
   } catch (error) {
     console.error(error);
     return NextResponse.json(

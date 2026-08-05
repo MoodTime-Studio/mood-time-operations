@@ -8,7 +8,10 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -18,6 +21,8 @@ import type {
   ChannelSummary,
   CountryBreakdown,
   DailyMetric,
+  PlaylistBreakdown,
+  RetentionPoint,
   TrafficSourceBreakdown,
   VideoPerformance,
 } from "@/lib/youtube";
@@ -35,6 +40,7 @@ interface OverviewResponse {
 interface VideosResponse {
   dateRange: { startDate: string; endDate: string };
   videos: VideoPerformance[];
+  revenueAvailable: boolean;
   error?: string;
 }
 
@@ -45,6 +51,16 @@ interface TrafficSourcesResponse {
 
 interface CountriesResponse {
   countries: CountryBreakdown[];
+  error?: string;
+}
+
+interface RetentionResponse {
+  points: RetentionPoint[];
+  error?: string;
+}
+
+interface PlaylistsResponse {
+  playlists: PlaylistBreakdown[];
   error?: string;
 }
 
@@ -75,6 +91,12 @@ const VIDEO_COLUMNS: ColumnConfig[] = [
     label: "コメント(累計)",
     default: false,
     format: (v) => formatNumber(v.comments),
+  },
+  {
+    key: "estimatedRevenue",
+    label: "推定収益",
+    default: false,
+    format: (v) => formatYen(v.estimatedRevenue),
   },
 ];
 
@@ -125,6 +147,19 @@ export function DashboardClient() {
   const [videoSearch, setVideoSearch] = useState("");
   const [sortKey, setSortKey] = useState<ColumnConfig["key"]>("views");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const [showWeekday, setShowWeekday] = useState(false);
+
+  const [showTrending, setShowTrending] = useState(false);
+  const [previousVideos, setPreviousVideos] = useState<VideoPerformance[] | null>(null);
+
+  const [showPlaylists, setShowPlaylists] = useState(false);
+  const [playlists, setPlaylists] = useState<PlaylistBreakdown[] | null>(null);
+  const [playlistsLoading, setPlaylistsLoading] = useState(false);
+
+  const [retentionVideo, setRetentionVideo] = useState<VideoPerformance | null>(null);
+  const [retentionPoints, setRetentionPoints] = useState<RetentionPoint[] | null>(null);
+  const [retentionLoading, setRetentionLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -244,6 +279,92 @@ export function DashboardClient() {
     };
   }, [showCountries, dateRange]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    const run = () => {
+      if (!showTrending) {
+        setPreviousVideos(null);
+        return;
+      }
+
+      const prev = previousPeriodRange(dateRange);
+
+      fetch(`/api/analytics/videos?start=${prev.startDate}&end=${prev.endDate}`)
+        .then((r) => r.json())
+        .then((res: VideosResponse) => {
+          if (!cancelled && !res.error) setPreviousVideos(res.videos);
+        })
+        .catch(() => {
+          /* trending highlight is a nice-to-have; ignore failures silently */
+        });
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showTrending, dateRange]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const run = () => {
+      if (!showPlaylists) {
+        setPlaylists(null);
+        return;
+      }
+
+      setPlaylistsLoading(true);
+
+      fetch(`/api/analytics/playlists?start=${dateRange.startDate}&end=${dateRange.endDate}`)
+        .then((r) => r.json())
+        .then((res: PlaylistsResponse) => {
+          if (!cancelled && !res.error) setPlaylists(res.playlists);
+        })
+        .finally(() => {
+          if (!cancelled) setPlaylistsLoading(false);
+        });
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showPlaylists, dateRange]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const run = () => {
+      if (!retentionVideo) {
+        setRetentionPoints(null);
+        return;
+      }
+
+      setRetentionLoading(true);
+
+      fetch(
+        `/api/analytics/retention?videoId=${retentionVideo.videoId}&start=${dateRange.startDate}&end=${dateRange.endDate}`
+      )
+        .then((r) => r.json())
+        .then((res: RetentionResponse) => {
+          if (!cancelled && !res.error) setRetentionPoints(res.points);
+        })
+        .finally(() => {
+          if (!cancelled) setRetentionLoading(false);
+        });
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [retentionVideo, dateRange]);
+
   const totals = useMemo(() => (overview ? sumDaily(overview.daily) : null), [overview]);
   const previousTotals = useMemo(
     () => (previousOverview ? sumDaily(previousOverview.daily) : null),
@@ -267,6 +388,32 @@ export function DashboardClient() {
       return sortDir === "asc" ? result : -result;
     });
   }, [videosData, videoSearch, sortKey, sortDir]);
+
+  const weekdayStats = useMemo(() => {
+    if (!overview) return null;
+    const buckets = WEEKDAY_JA.map((label, day) => ({ day, label, views: 0, count: 0 }));
+    for (const d of overview.daily) {
+      const day = new Date(`${d.date}T00:00:00Z`).getUTCDay();
+      buckets[day].views += d.views;
+      buckets[day].count += 1;
+    }
+    return buckets.map((b) => ({
+      label: b.label,
+      day: b.day,
+      averageViews: b.count > 0 ? b.views / b.count : 0,
+    }));
+  }, [overview]);
+
+  const trendingByVideoId = useMemo(() => {
+    const map = new Map<string, number | null>();
+    if (!previousVideos) return map;
+    const prevByVideoId = new Map(previousVideos.map((v) => [v.videoId, v.views]));
+    for (const video of videosData?.videos ?? []) {
+      const prevViews = prevByVideoId.get(video.videoId) ?? 0;
+      map.set(video.videoId, calcDelta(video.views, prevViews) ?? null);
+    }
+    return map;
+  }, [previousVideos, videosData]);
 
   function toggleColumn(key: string) {
     setVisibleColumns((prev) => {
@@ -358,6 +505,15 @@ export function DashboardClient() {
         <ToggleButton active={showCountries} onClick={() => setShowCountries((v) => !v)}>
           地域別
         </ToggleButton>
+        <ToggleButton active={showWeekday} onClick={() => setShowWeekday((v) => !v)}>
+          曜日別パフォーマンス
+        </ToggleButton>
+        <ToggleButton active={showTrending} onClick={() => setShowTrending((v) => !v)}>
+          急上昇ハイライト
+        </ToggleButton>
+        <ToggleButton active={showPlaylists} onClick={() => setShowPlaylists((v) => !v)}>
+          再生リスト別
+        </ToggleButton>
       </div>
 
       {error && (
@@ -430,12 +586,7 @@ export function DashboardClient() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
-                  <XAxis
-                    dataKey="date"
-                    stroke="#d4d4d8"
-                    fontSize={12}
-                    tickFormatter={formatAxisDate}
-                  />
+                  <XAxis dataKey="date" fontSize={12} tick={WeekdayAxisTick} />
                   <YAxis stroke="#d4d4d8" fontSize={12} />
                   <Tooltip
                     contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
@@ -462,12 +613,7 @@ export function DashboardClient() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={overview.daily}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
-                  <XAxis
-                    dataKey="date"
-                    stroke="#d4d4d8"
-                    fontSize={12}
-                    tickFormatter={formatAxisDate}
-                  />
+                  <XAxis dataKey="date" fontSize={12} tick={WeekdayAxisTick} />
                   <YAxis stroke="#d4d4d8" fontSize={12} />
                   <Tooltip
                     contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
@@ -482,6 +628,33 @@ export function DashboardClient() {
               </ResponsiveContainer>
             </div>
           </section>
+
+          {showWeekday && weekdayStats && (
+            <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+              <h2 className="mb-4 text-sm font-medium text-neutral-200">
+                曜日別パフォーマンス(1日あたりの平均視聴回数)
+              </h2>
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekdayStats}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
+                    <XAxis dataKey="label" stroke="#d4d4d8" fontSize={12} />
+                    <YAxis stroke="#d4d4d8" fontSize={12} />
+                    <Tooltip
+                      contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
+                      labelStyle={{ color: "#f4f4f5" }}
+                      itemStyle={{ color: "#f4f4f5" }}
+                    />
+                    <Bar dataKey="averageViews" name="平均視聴回数">
+                      {weekdayStats.map((entry) => (
+                        <Cell key={entry.day} fill={weekdayBarColor(entry.day)} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          )}
 
           {showTrafficSources && (
             <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
@@ -509,6 +682,90 @@ export function DashboardClient() {
               )}
               {!countriesLoading && countries?.length === 0 && (
                 <p className="text-sm text-neutral-400">この期間のデータがありません</p>
+              )}
+            </section>
+          )}
+
+          {showPlaylists && (
+            <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+              <h2 className="mb-4 text-sm font-medium text-neutral-200">再生リスト別</h2>
+              {playlistsLoading && <p className="text-sm text-neutral-400">読み込み中...</p>}
+              {!playlistsLoading && playlists && (
+                <BreakdownList
+                  items={playlists.map((p) => ({
+                    label: `${p.title}(${p.videoCount}本)`,
+                    views: p.views,
+                  }))}
+                />
+              )}
+              {!playlistsLoading && playlists?.length === 0 && (
+                <p className="text-sm text-neutral-400">
+                  この期間に視聴された、再生リストに含まれる動画がありません
+                </p>
+              )}
+            </section>
+          )}
+
+          {retentionVideo && (
+            <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 className="text-sm font-medium text-neutral-200">
+                  視聴維持率:{" "}
+                  <span className="text-neutral-100">{retentionVideo.title}</span>
+                </h2>
+                <button
+                  onClick={() => setRetentionVideo(null)}
+                  className="text-xs text-neutral-400 hover:text-white"
+                >
+                  閉じる ✕
+                </button>
+              </div>
+              {retentionLoading && <p className="text-sm text-neutral-400">読み込み中...</p>}
+              {!retentionLoading && retentionPoints && retentionPoints.length > 0 && (
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={retentionPoints.map((p) => ({
+                        elapsed: Math.round(p.elapsedVideoTimeRatio * 100),
+                        retention: Math.round(p.audienceWatchRatio * 1000) / 10,
+                      }))}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
+                      <XAxis
+                        dataKey="elapsed"
+                        stroke="#d4d4d8"
+                        fontSize={12}
+                        unit="%"
+                        label={{
+                          value: "動画の経過位置",
+                          position: "insideBottom",
+                          offset: -5,
+                          fill: "#a3a3a3",
+                        }}
+                      />
+                      <YAxis stroke="#d4d4d8" fontSize={12} unit="%" />
+                      <Tooltip
+                        contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
+                        labelStyle={{ color: "#f4f4f5" }}
+                        itemStyle={{ color: "#f4f4f5" }}
+                        formatter={(value) => [`${value}%`, "視聴維持率"]}
+                        labelFormatter={(label) => `動画の${label}%地点`}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="retention"
+                        stroke="#818cf8"
+                        dot={false}
+                        strokeWidth={2}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+              {!retentionLoading && retentionPoints?.length === 0 && (
+                <p className="text-sm text-neutral-400">
+                  この動画・期間の視聴維持率データがありません
+                </p>
               )}
             </section>
           )}
@@ -576,24 +833,33 @@ export function DashboardClient() {
                       className={`border-b border-neutral-800 ${i % 2 === 1 ? "bg-neutral-950/50" : ""}`}
                     >
                       <td className="py-3 pr-4">
-                        <a
-                          href={`https://www.youtube.com/watch?v=${video.videoId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-3 hover:underline"
-                        >
-                          {video.thumbnailUrl && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={video.thumbnailUrl}
-                              alt=""
-                              className="h-10 w-16 rounded object-cover"
-                            />
-                          )}
-                          <span className="line-clamp-2 max-w-xs text-neutral-100">
-                            {video.title}
-                          </span>
-                        </a>
+                        <div className="flex items-center gap-3">
+                          <a
+                            href={`https://www.youtube.com/watch?v=${video.videoId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-3 hover:underline"
+                          >
+                            {video.thumbnailUrl && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={video.thumbnailUrl}
+                                alt=""
+                                className="h-10 w-16 shrink-0 rounded object-cover"
+                              />
+                            )}
+                            <span className="line-clamp-2 max-w-xs text-neutral-100">
+                              {video.title}
+                            </span>
+                          </a>
+                          {showTrending && <TrendingBadge delta={trendingByVideoId.get(video.videoId)} />}
+                          <button
+                            onClick={() => setRetentionVideo(video)}
+                            className="shrink-0 whitespace-nowrap text-xs text-indigo-400 hover:text-indigo-300"
+                          >
+                            維持率
+                          </button>
+                        </div>
                       </td>
                       {VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key)).map((col) => (
                         <td key={col.key} className="py-3 pr-4 text-neutral-200">
@@ -772,4 +1038,48 @@ function formatAxisDate(dateStr: string): string {
 function formatTooltipDate(dateStr: string): string {
   const d = new Date(`${dateStr}T00:00:00Z`);
   return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日(${WEEKDAY_JA[d.getUTCDay()]})`;
+}
+
+const SATURDAY_COLOR = "#60a5fa";
+const SUNDAY_COLOR = "#f87171";
+
+function weekdayAxisColor(day: number): string {
+  if (day === 6) return SATURDAY_COLOR;
+  if (day === 0) return SUNDAY_COLOR;
+  return "#d4d4d8";
+}
+
+function weekdayBarColor(day: number): string {
+  if (day === 6) return SATURDAY_COLOR;
+  if (day === 0) return SUNDAY_COLOR;
+  return "#818cf8";
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function WeekdayAxisTick(props: any) {
+  const { x = 0, y = 0, payload } = props;
+  if (!payload) return null;
+  const day = new Date(`${payload.value}T00:00:00Z`).getUTCDay();
+  return (
+    <text x={x} y={Number(y) + 12} textAnchor="middle" fontSize={12} fill={weekdayAxisColor(day)}>
+      {formatAxisDate(payload.value)}
+    </text>
+  );
+}
+
+function TrendingBadge({ delta }: { delta: number | null | undefined }) {
+  if (delta === undefined) return null;
+  if (delta === null) {
+    return (
+      <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400">
+        🔥 NEW
+      </span>
+    );
+  }
+  if (delta < 30) return null;
+  return (
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400">
+      🔥 +{delta.toFixed(0)}%
+    </span>
+  );
 }

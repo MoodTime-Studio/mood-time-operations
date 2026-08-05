@@ -102,6 +102,12 @@ export interface VideoPerformance {
   likes: number;
   comments: number;
   subscribersGained: number;
+  estimatedRevenue: number;
+}
+
+export interface TopVideosResult {
+  videos: VideoPerformance[];
+  revenueAvailable: boolean;
 }
 
 const VIDEO_METRICS_BASIC = [
@@ -118,24 +124,40 @@ export async function getTopVideos(
   startDate: string,
   endDate: string,
   maxResults = 200
-): Promise<VideoPerformance[]> {
+): Promise<TopVideosResult> {
   const youtubeAnalytics = google.youtubeAnalytics({
     version: "v2",
     auth: getAuthClient(accessToken),
   });
 
-  const analyticsRes = await youtubeAnalytics.reports.query({
-    ids: `channel==${channelId}`,
-    startDate,
-    endDate,
-    metrics: VIDEO_METRICS_BASIC.join(","),
-    dimensions: "video",
-    sort: "-views",
-    maxResults,
-  });
+  let revenueAvailable = true;
+  const analyticsRes = await youtubeAnalytics.reports
+    .query({
+      ids: `channel==${channelId}`,
+      startDate,
+      endDate,
+      metrics: [...VIDEO_METRICS_BASIC, "estimatedRevenue"].join(","),
+      dimensions: "video",
+      sort: "-views",
+      maxResults,
+      currency: "JPY",
+    })
+    .catch(async (err) => {
+      revenueAvailable = false;
+      console.warn("動画別収益の取得に失敗したため、収益なしで再試行します", (err as Error)?.message);
+      return youtubeAnalytics.reports.query({
+        ids: `channel==${channelId}`,
+        startDate,
+        endDate,
+        metrics: VIDEO_METRICS_BASIC.join(","),
+        dimensions: "video",
+        sort: "-views",
+        maxResults,
+      });
+    });
 
   const rows = analyticsRes.data.rows ?? [];
-  if (rows.length === 0) return [];
+  if (rows.length === 0) return { videos: [], revenueAvailable };
 
   const videoIds = rows.map((row) => String(row[0]));
 
@@ -167,7 +189,7 @@ export async function getTopVideos(
     }
   }
 
-  return rows.map((row) => {
+  const videos = rows.map((row) => {
     const videoId = String(row[0]);
     const meta = metaById.get(videoId);
 
@@ -183,8 +205,11 @@ export async function getTopVideos(
       likes: meta?.likeCount ?? 0,
       comments: meta?.commentCount ?? 0,
       subscribersGained: Number(row[5] ?? 0),
+      estimatedRevenue: revenueAvailable ? Number(row[6] ?? 0) : 0,
     };
   });
+
+  return { videos, revenueAvailable };
 }
 
 export interface TrafficSourceBreakdown {
@@ -299,4 +324,112 @@ export async function getCountryBreakdown(
       estimatedMinutesWatched: Number(row[2] ?? 0),
     };
   });
+}
+
+export interface RetentionPoint {
+  elapsedVideoTimeRatio: number;
+  audienceWatchRatio: number;
+}
+
+export async function getVideoRetention(
+  accessToken: string,
+  channelId: string,
+  videoId: string,
+  startDate: string,
+  endDate: string
+): Promise<RetentionPoint[]> {
+  const youtubeAnalytics = google.youtubeAnalytics({
+    version: "v2",
+    auth: getAuthClient(accessToken),
+  });
+
+  const res = await youtubeAnalytics.reports.query({
+    ids: `channel==${channelId}`,
+    startDate,
+    endDate,
+    metrics: "audienceWatchRatio",
+    dimensions: "elapsedVideoTimeRatio",
+    filters: `video==${videoId}`,
+  });
+
+  const rows = res.data.rows ?? [];
+  return rows
+    .map((row) => ({
+      elapsedVideoTimeRatio: Number(row[0] ?? 0),
+      audienceWatchRatio: Number(row[1] ?? 0),
+    }))
+    .sort((a, b) => a.elapsedVideoTimeRatio - b.elapsedVideoTimeRatio);
+}
+
+export interface PlaylistBreakdown {
+  playlistId: string;
+  title: string;
+  videoCount: number;
+  views: number;
+  estimatedMinutesWatched: number;
+}
+
+export async function getPlaylistBreakdown(
+  accessToken: string,
+  videos: VideoPerformance[]
+): Promise<PlaylistBreakdown[]> {
+  const youtube = google.youtube({ version: "v3", auth: getAuthClient(accessToken) });
+
+  const playlists: { id: string; title: string }[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await youtube.playlists.list({
+      part: ["snippet"],
+      mine: true,
+      maxResults: 50,
+      pageToken,
+    });
+    for (const item of res.data.items ?? []) {
+      if (item.id) playlists.push({ id: item.id, title: item.snippet?.title ?? item.id });
+    }
+    pageToken = res.data.nextPageToken ?? undefined;
+  } while (pageToken && playlists.length < 200);
+
+  const statsByVideoId = new Map(videos.map((v) => [v.videoId, v]));
+
+  const breakdown: PlaylistBreakdown[] = [];
+  for (const playlist of playlists) {
+    const videoIds = new Set<string>();
+    let itemPageToken: string | undefined;
+    do {
+      const res = await youtube.playlistItems.list({
+        part: ["contentDetails"],
+        playlistId: playlist.id,
+        maxResults: 50,
+        pageToken: itemPageToken,
+      });
+      for (const item of res.data.items ?? []) {
+        if (item.contentDetails?.videoId) videoIds.add(item.contentDetails.videoId);
+      }
+      itemPageToken = res.data.nextPageToken ?? undefined;
+    } while (itemPageToken && videoIds.size < 500);
+
+    let views = 0;
+    let estimatedMinutesWatched = 0;
+    let videoCount = 0;
+    for (const videoId of videoIds) {
+      const stats = statsByVideoId.get(videoId);
+      if (!stats) continue;
+      views += stats.views;
+      estimatedMinutesWatched += stats.estimatedMinutesWatched;
+      videoCount += 1;
+    }
+
+    if (videoCount > 0) {
+      breakdown.push({
+        playlistId: playlist.id,
+        title: playlist.title,
+        videoCount,
+        views,
+        estimatedMinutesWatched,
+      });
+    }
+  }
+
+  return breakdown.sort((a, b) => b.views - a.views);
 }
