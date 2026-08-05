@@ -164,7 +164,7 @@ export function DashboardClient() {
             />
             <KpiCard
               label="推定収益"
-              value={overview.revenueAvailable ? `$${totals.revenue.toFixed(2)}` : "取得不可"}
+              value={overview.revenueAvailable ? formatYen(totals.revenue) : "取得不可"}
               sub={overview.revenueAvailable ? undefined : "収益データへのアクセス権がありません"}
             />
           </section>
@@ -289,6 +289,13 @@ function KpiCard({ label, value, sub }: { label: string; value: string; sub?: st
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("ja-JP").format(Math.round(value));
+}
+
+function formatYen(value: number): string {
+  return new Intl.NumberFormat("ja-JP", {
+    style: "currency",
+    currency: "JPY",
+  }).format(value);
 }
 
 function formatDuration(seconds: number): string {

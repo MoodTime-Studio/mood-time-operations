@@ -75,6 +75,7 @@ export async function getDailyMetrics(
     metrics: metrics.join(","),
     dimensions: "day",
     sort: "day",
+    ...(includeRevenue ? { currency: "JPY" } : {}),
   });
 
   const rows = res.data.rows ?? [];
