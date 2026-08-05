@@ -70,8 +70,13 @@ const VIDEO_COLUMNS: ColumnConfig[] = [
     default: true,
     format: (v) => `${v.averageViewPercentage.toFixed(1)}%`,
   },
-  { key: "likes", label: "高評価", default: false, format: (v) => formatNumber(v.likes) },
-  { key: "comments", label: "コメント", default: false, format: (v) => formatNumber(v.comments) },
+  { key: "likes", label: "高評価(累計)", default: false, format: (v) => formatNumber(v.likes) },
+  {
+    key: "comments",
+    label: "コメント(累計)",
+    default: false,
+    format: (v) => formatNumber(v.comments),
+  },
 ];
 
 export function DashboardClient() {
@@ -160,19 +165,19 @@ export function DashboardClient() {
             <h1 className="text-lg font-semibold">
               {overview?.channel.title ?? "MOODTIME Analytics"}
             </h1>
-            <p className="text-xs text-neutral-500">{session?.user?.email}</p>
+            <p className="text-xs text-neutral-400">{session?.user?.email}</p>
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex rounded-full border border-neutral-800 p-1">
+          <div className="flex rounded-full border border-neutral-700 bg-neutral-900 p-1">
             {RANGE_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
                 onClick={() => setRange(opt.value)}
-                className={`rounded-full px-3 py-1 text-sm transition ${
+                className={`rounded-full px-3 py-1 text-sm font-medium transition ${
                   range === opt.value
-                    ? "bg-neutral-100 text-neutral-900"
-                    : "text-neutral-400 hover:text-neutral-100"
+                    ? "bg-indigo-500 text-white"
+                    : "text-neutral-300 hover:text-white"
                 }`}
               >
                 {opt.label}
@@ -181,7 +186,7 @@ export function DashboardClient() {
           </div>
           <button
             onClick={() => signOut()}
-            className="text-sm text-neutral-400 hover:text-neutral-100"
+            className="text-sm text-neutral-300 hover:text-white"
           >
             ログアウト
           </button>
@@ -195,7 +200,7 @@ export function DashboardClient() {
       )}
 
       {loading && !overview && (
-        <div className="flex flex-1 items-center justify-center text-neutral-500">
+        <div className="flex flex-1 items-center justify-center text-neutral-400">
           読み込み中...
         </div>
       )}
@@ -222,8 +227,8 @@ export function DashboardClient() {
             />
           </section>
 
-          <section className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <h2 className="mb-4 text-sm font-medium text-neutral-300">視聴回数・総再生時間の推移</h2>
+          <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+            <h2 className="mb-4 text-sm font-medium text-neutral-200">視聴回数・総再生時間の推移</h2>
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={overview.daily}>
@@ -233,14 +238,15 @@ export function DashboardClient() {
                       <stop offset="95%" stopColor="#818cf8" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#262626" />
-                  <XAxis dataKey="date" stroke="#737373" fontSize={12} />
-                  <YAxis stroke="#737373" fontSize={12} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
+                  <XAxis dataKey="date" stroke="#d4d4d8" fontSize={12} />
+                  <YAxis stroke="#d4d4d8" fontSize={12} />
                   <Tooltip
-                    contentStyle={{ background: "#171717", border: "1px solid #262626" }}
-                    labelStyle={{ color: "#e5e5e5" }}
+                    contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
+                    labelStyle={{ color: "#f4f4f5" }}
+                    itemStyle={{ color: "#f4f4f5" }}
                   />
-                  <Legend />
+                  <Legend wrapperStyle={{ color: "#e4e4e7" }} />
                   <Area
                     type="monotone"
                     dataKey="views"
@@ -253,19 +259,20 @@ export function DashboardClient() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <h2 className="mb-4 text-sm font-medium text-neutral-300">登録者数の増減</h2>
+          <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+            <h2 className="mb-4 text-sm font-medium text-neutral-200">登録者数の増減</h2>
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={overview.daily}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#262626" />
-                  <XAxis dataKey="date" stroke="#737373" fontSize={12} />
-                  <YAxis stroke="#737373" fontSize={12} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
+                  <XAxis dataKey="date" stroke="#d4d4d8" fontSize={12} />
+                  <YAxis stroke="#d4d4d8" fontSize={12} />
                   <Tooltip
-                    contentStyle={{ background: "#171717", border: "1px solid #262626" }}
-                    labelStyle={{ color: "#e5e5e5" }}
+                    contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
+                    labelStyle={{ color: "#f4f4f5" }}
+                    itemStyle={{ color: "#f4f4f5" }}
                   />
-                  <Legend />
+                  <Legend wrapperStyle={{ color: "#e4e4e7" }} />
                   <Bar dataKey="subscribersGained" name="増加" fill="#34d399" />
                   <Bar dataKey="subscribersLost" name="減少" fill="#f87171" />
                 </BarChart>
@@ -273,9 +280,9 @@ export function DashboardClient() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
+          <section className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-medium text-neutral-300">
+              <h2 className="text-sm font-medium text-neutral-200">
                 動画別パフォーマンス
                 {videosData && `(${videosData.videos.length}本)`}
               </h2>
@@ -284,10 +291,10 @@ export function DashboardClient() {
                   <button
                     key={col.key}
                     onClick={() => toggleColumn(col.key)}
-                    className={`rounded-full border px-3 py-1 text-xs transition ${
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                       visibleColumns.has(col.key)
-                        ? "border-indigo-400 bg-indigo-400/10 text-indigo-300"
-                        : "border-neutral-800 text-neutral-500 hover:text-neutral-300"
+                        ? "border-indigo-500 bg-indigo-500 text-white"
+                        : "border-neutral-700 text-neutral-400 hover:border-neutral-500 hover:text-neutral-200"
                     }`}
                   >
                     {col.label}
@@ -297,19 +304,22 @@ export function DashboardClient() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-sm">
-                <thead className="text-neutral-500">
-                  <tr className="border-b border-neutral-800">
-                    <th className="py-2 pr-4 font-normal">動画</th>
+                <thead className="text-neutral-300">
+                  <tr className="border-b border-neutral-700">
+                    <th className="py-2 pr-4 font-medium">動画</th>
                     {VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key)).map((col) => (
-                      <th key={col.key} className="py-2 pr-4 font-normal">
+                      <th key={col.key} className="py-2 pr-4 font-medium">
                         {col.label}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {videosData?.videos.map((video) => (
-                    <tr key={video.videoId} className="border-b border-neutral-900">
+                  {videosData?.videos.map((video, i) => (
+                    <tr
+                      key={video.videoId}
+                      className={`border-b border-neutral-800 ${i % 2 === 1 ? "bg-neutral-950/50" : ""}`}
+                    >
                       <td className="py-3 pr-4">
                         <a
                           href={`https://www.youtube.com/watch?v=${video.videoId}`}
@@ -325,11 +335,13 @@ export function DashboardClient() {
                               className="h-10 w-16 rounded object-cover"
                             />
                           )}
-                          <span className="line-clamp-2 max-w-xs">{video.title}</span>
+                          <span className="line-clamp-2 max-w-xs text-neutral-100">
+                            {video.title}
+                          </span>
                         </a>
                       </td>
                       {VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key)).map((col) => (
-                        <td key={col.key} className="py-3 pr-4">
+                        <td key={col.key} className="py-3 pr-4 text-neutral-200">
                           {col.format(video)}
                         </td>
                       ))}
@@ -338,7 +350,7 @@ export function DashboardClient() {
                 </tbody>
               </table>
               {videosData?.videos.length === 0 && (
-                <p className="py-6 text-center text-neutral-500">
+                <p className="py-6 text-center text-neutral-400">
                   この期間の動画データがありません
                 </p>
               )}
@@ -352,10 +364,10 @@ export function DashboardClient() {
 
 function KpiCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-      <p className="text-xs text-neutral-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold">{value}</p>
-      {sub && <p className="mt-1 text-xs text-neutral-500">{sub}</p>}
+    <div className="rounded-xl border border-neutral-700 bg-neutral-900 p-4 shadow-sm">
+      <p className="text-xs text-neutral-400">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-white">{value}</p>
+      {sub && <p className="mt-1 text-xs text-neutral-400">{sub}</p>}
     </div>
   );
 }

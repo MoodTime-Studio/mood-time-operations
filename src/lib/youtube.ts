@@ -106,25 +106,11 @@ export interface VideoPerformance {
   subscribersGained: number;
 }
 
-const VIDEO_METRICS_WITH_IMPRESSIONS = [
-  "views",
-  "estimatedMinutesWatched",
-  "averageViewDuration",
-  "averageViewPercentage",
-  "impressions",
-  "impressionClickThroughRate",
-  "likes",
-  "comments",
-  "subscribersGained",
-];
-
 const VIDEO_METRICS_BASIC = [
   "views",
   "estimatedMinutesWatched",
   "averageViewDuration",
   "averageViewPercentage",
-  "likes",
-  "comments",
   "subscribersGained",
 ];
 
@@ -140,82 +126,91 @@ export async function getTopVideos(
     auth: getAuthClient(accessToken),
   });
 
-  let hasImpressions = true;
-  const analyticsRes = await youtubeAnalytics.reports
-    .query({
-      ids: `channel==${channelId}`,
-      startDate,
-      endDate,
-      metrics: VIDEO_METRICS_WITH_IMPRESSIONS.join(","),
-      dimensions: "video",
-      sort: "-views",
-      maxResults,
-    })
-    .catch(async (err) => {
-      hasImpressions = false;
-      console.warn("インプレッション指標の取得に失敗したため、基本指標のみで再試行します", err?.message);
-      return youtubeAnalytics.reports.query({
-        ids: `channel==${channelId}`,
-        startDate,
-        endDate,
-        metrics: VIDEO_METRICS_BASIC.join(","),
-        dimensions: "video",
-        sort: "-views",
-        maxResults,
-      });
-    });
+  const analyticsRes = await youtubeAnalytics.reports.query({
+    ids: `channel==${channelId}`,
+    startDate,
+    endDate,
+    metrics: VIDEO_METRICS_BASIC.join(","),
+    dimensions: "video",
+    sort: "-views",
+    maxResults,
+  });
 
   const rows = analyticsRes.data.rows ?? [];
   if (rows.length === 0) return [];
 
   const videoIds = rows.map((row) => String(row[0]));
 
+  // Impressions/CTR live in a separate metric group that Analytics rejects
+  // when combined with the metrics above, so they are fetched independently.
+  const impressionsByVideoId = new Map<string, { impressions: number; clickThroughRate: number }>();
+  try {
+    const impressionsRes = await youtubeAnalytics.reports.query({
+      ids: `channel==${channelId}`,
+      startDate,
+      endDate,
+      metrics: "impressions,impressionClickThroughRate",
+      dimensions: "video",
+      sort: "-impressions",
+      maxResults,
+    });
+    for (const row of impressionsRes.data.rows ?? []) {
+      impressionsByVideoId.set(String(row[0]), {
+        impressions: Number(row[1] ?? 0),
+        clickThroughRate: Number(row[2] ?? 0) * 100,
+      });
+    }
+  } catch (err) {
+    console.warn("インプレッション/CTRの取得に失敗しました", (err as Error)?.message);
+  }
+
   const youtube = google.youtube({ version: "v3", auth: getAuthClient(accessToken) });
-  const snippetById = new Map<string, { title?: string | null; thumbnails?: { medium?: { url?: string | null } | null; default?: { url?: string | null } | null } | null; publishedAt?: string | null } | undefined>();
+  type VideoMeta = {
+    title?: string | null;
+    thumbnails?: { medium?: { url?: string | null } | null; default?: { url?: string | null } | null } | null;
+    publishedAt?: string | null;
+    likeCount: number;
+    commentCount: number;
+  };
+  const metaById = new Map<string, VideoMeta>();
 
   for (let i = 0; i < videoIds.length; i += 50) {
     const chunk = videoIds.slice(i, i + 50);
     const videosRes = await youtube.videos.list({
-      part: ["snippet"],
+      part: ["snippet", "statistics"],
       id: chunk,
     });
     for (const item of videosRes.data.items ?? []) {
-      if (item.id) snippetById.set(item.id, item.snippet);
+      if (!item.id) continue;
+      metaById.set(item.id, {
+        title: item.snippet?.title,
+        thumbnails: item.snippet?.thumbnails,
+        publishedAt: item.snippet?.publishedAt,
+        likeCount: Number(item.statistics?.likeCount ?? 0),
+        commentCount: Number(item.statistics?.commentCount ?? 0),
+      });
     }
   }
 
   return rows.map((row) => {
     const videoId = String(row[0]);
-    const snippet = snippetById.get(videoId);
-    const base = {
+    const meta = metaById.get(videoId);
+    const impression = impressionsByVideoId.get(videoId);
+
+    return {
       videoId,
-      title: snippet?.title ?? videoId,
-      thumbnailUrl: snippet?.thumbnails?.medium?.url ?? snippet?.thumbnails?.default?.url ?? "",
-      publishedAt: snippet?.publishedAt ?? "",
+      title: meta?.title ?? videoId,
+      thumbnailUrl: meta?.thumbnails?.medium?.url ?? meta?.thumbnails?.default?.url ?? "",
+      publishedAt: meta?.publishedAt ?? "",
       views: Number(row[1] ?? 0),
       estimatedMinutesWatched: Number(row[2] ?? 0),
       averageViewDuration: Number(row[3] ?? 0),
       averageViewPercentage: Number(row[4] ?? 0),
-    };
-
-    if (hasImpressions) {
-      return {
-        ...base,
-        impressions: Number(row[5] ?? 0),
-        clickThroughRate: Number(row[6] ?? 0) * 100,
-        likes: Number(row[7] ?? 0),
-        comments: Number(row[8] ?? 0),
-        subscribersGained: Number(row[9] ?? 0),
-      };
-    }
-
-    return {
-      ...base,
-      impressions: 0,
-      clickThroughRate: 0,
-      likes: Number(row[5] ?? 0),
-      comments: Number(row[6] ?? 0),
-      subscribersGained: Number(row[7] ?? 0),
+      impressions: impression?.impressions ?? 0,
+      clickThroughRate: impression?.clickThroughRate ?? 0,
+      likes: meta?.likeCount ?? 0,
+      comments: meta?.commentCount ?? 0,
+      subscribersGained: Number(row[5] ?? 0),
     };
   });
 }
