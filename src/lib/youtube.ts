@@ -151,7 +151,6 @@ export async function getTopVideos(
       endDate,
       metrics: "impressions,impressionClickThroughRate",
       dimensions: "video",
-      sort: "-impressions",
       maxResults,
     });
     for (const row of impressionsRes.data.rows ?? []) {
@@ -161,7 +160,15 @@ export async function getTopVideos(
       });
     }
   } catch (err) {
-    console.warn("インプレッション/CTRの取得に失敗しました", (err as Error)?.message);
+    const gaxiosError = err as {
+      message?: string;
+      response?: { data?: unknown };
+    };
+    console.warn(
+      "インプレッション/CTRの取得に失敗しました",
+      gaxiosError?.message,
+      JSON.stringify(gaxiosError?.response?.data)
+    );
   }
 
   const youtube = google.youtube({ version: "v3", auth: getAuthClient(accessToken) });
@@ -199,7 +206,7 @@ export async function getTopVideos(
 
     return {
       videoId,
-      title: meta?.title ?? videoId,
+      title: meta?.title ?? "(削除済みまたは非公開の動画)",
       thumbnailUrl: meta?.thumbnails?.medium?.url ?? meta?.thumbnails?.default?.url ?? "",
       publishedAt: meta?.publishedAt ?? "",
       views: Number(row[1] ?? 0),
