@@ -10,9 +10,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
   }
 
-  const days = Number(request.nextUrl.searchParams.get("days") ?? "28");
-  const limit = Number(request.nextUrl.searchParams.get("limit") ?? "25");
-  const { startDate, endDate } = getDateRange(days);
+  const range = request.nextUrl.searchParams.get("range") ?? "28";
+  const limit = Number(request.nextUrl.searchParams.get("limit") ?? "200");
+  const { startDate, endDate } = getDateRange(range);
 
   try {
     const channel = await getMyChannel(session.accessToken);

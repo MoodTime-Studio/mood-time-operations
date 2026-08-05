@@ -31,18 +31,59 @@ interface VideosResponse {
 }
 
 const RANGE_OPTIONS = [
-  { label: "7日間", days: 7 },
-  { label: "28日間", days: 28 },
-  { label: "90日間", days: 90 },
+  { label: "7日間", value: "7" },
+  { label: "28日間", value: "28" },
+  { label: "90日間", value: "90" },
+  { label: "全期間", value: "all" },
+];
+
+interface ColumnConfig {
+  key: keyof VideoPerformance | "title";
+  label: string;
+  default: boolean;
+  format: (video: VideoPerformance) => string;
+}
+
+const VIDEO_COLUMNS: ColumnConfig[] = [
+  { key: "views", label: "視聴回数", default: true, format: (v) => formatNumber(v.views) },
+  {
+    key: "impressions",
+    label: "インプレッション",
+    default: false,
+    format: (v) => (v.impressions > 0 ? formatNumber(v.impressions) : "-"),
+  },
+  {
+    key: "clickThroughRate",
+    label: "クリック率(CTR)",
+    default: true,
+    format: (v) => (v.impressions > 0 ? `${v.clickThroughRate.toFixed(1)}%` : "-"),
+  },
+  {
+    key: "averageViewDuration",
+    label: "平均視聴時間",
+    default: true,
+    format: (v) => formatDuration(v.averageViewDuration),
+  },
+  {
+    key: "averageViewPercentage",
+    label: "平均視聴率",
+    default: true,
+    format: (v) => `${v.averageViewPercentage.toFixed(1)}%`,
+  },
+  { key: "likes", label: "高評価", default: false, format: (v) => formatNumber(v.likes) },
+  { key: "comments", label: "コメント", default: false, format: (v) => formatNumber(v.comments) },
 ];
 
 export function DashboardClient() {
   const { data: session } = useSession();
-  const [days, setDays] = useState(28);
+  const [range, setRange] = useState("28");
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [videosData, setVideosData] = useState<VideosResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [visibleColumns, setVisibleColumns] = useState<Set<string>>(
+    new Set(VIDEO_COLUMNS.filter((c) => c.default).map((c) => c.key))
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -53,8 +94,8 @@ export function DashboardClient() {
 
       try {
         const [overviewRes, videosRes]: [OverviewResponse, VideosResponse] = await Promise.all([
-          fetch(`/api/analytics/overview?days=${days}`).then((r) => r.json()),
-          fetch(`/api/analytics/videos?days=${days}&limit=10`).then((r) => r.json()),
+          fetch(`/api/analytics/overview?range=${range}`).then((r) => r.json()),
+          fetch(`/api/analytics/videos?range=${range}`).then((r) => r.json()),
         ]);
         if (cancelled) return;
         if (overviewRes.error) throw new Error(overviewRes.error);
@@ -75,7 +116,7 @@ export function DashboardClient() {
     return () => {
       cancelled = true;
     };
-  }, [days]);
+  }, [range]);
 
   const totals = useMemo(() => {
     if (!overview) return null;
@@ -90,6 +131,18 @@ export function DashboardClient() {
       { views: 0, minutesWatched: 0, subscribersGained: 0, subscribersLost: 0, revenue: 0 }
     );
   }, [overview]);
+
+  function toggleColumn(key: string) {
+    setVisibleColumns((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
@@ -114,10 +167,10 @@ export function DashboardClient() {
           <div className="flex rounded-full border border-neutral-800 p-1">
             {RANGE_OPTIONS.map((opt) => (
               <button
-                key={opt.days}
-                onClick={() => setDays(opt.days)}
+                key={opt.value}
+                onClick={() => setRange(opt.value)}
                 className={`rounded-full px-3 py-1 text-sm transition ${
-                  days === opt.days
+                  range === opt.value
                     ? "bg-neutral-100 text-neutral-900"
                     : "text-neutral-400 hover:text-neutral-100"
                 }`}
@@ -221,17 +274,37 @@ export function DashboardClient() {
           </section>
 
           <section className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <h2 className="mb-4 text-sm font-medium text-neutral-300">動画別パフォーマンス(上位10本)</h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-medium text-neutral-300">
+                動画別パフォーマンス
+                {videosData && `(${videosData.videos.length}本)`}
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {VIDEO_COLUMNS.map((col) => (
+                  <button
+                    key={col.key}
+                    onClick={() => toggleColumn(col.key)}
+                    className={`rounded-full border px-3 py-1 text-xs transition ${
+                      visibleColumns.has(col.key)
+                        ? "border-indigo-400 bg-indigo-400/10 text-indigo-300"
+                        : "border-neutral-800 text-neutral-500 hover:text-neutral-300"
+                    }`}
+                  >
+                    {col.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="text-neutral-500">
                   <tr className="border-b border-neutral-800">
                     <th className="py-2 pr-4 font-normal">動画</th>
-                    <th className="py-2 pr-4 font-normal">視聴回数</th>
-                    <th className="py-2 pr-4 font-normal">平均視聴時間</th>
-                    <th className="py-2 pr-4 font-normal">平均視聴率</th>
-                    <th className="py-2 pr-4 font-normal">高評価</th>
-                    <th className="py-2 pr-4 font-normal">コメント</th>
+                    {VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key)).map((col) => (
+                      <th key={col.key} className="py-2 pr-4 font-normal">
+                        {col.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -255,11 +328,11 @@ export function DashboardClient() {
                           <span className="line-clamp-2 max-w-xs">{video.title}</span>
                         </a>
                       </td>
-                      <td className="py-3 pr-4">{formatNumber(video.views)}</td>
-                      <td className="py-3 pr-4">{formatDuration(video.averageViewDuration)}</td>
-                      <td className="py-3 pr-4">{video.averageViewPercentage.toFixed(1)}%</td>
-                      <td className="py-3 pr-4">{formatNumber(video.likes)}</td>
-                      <td className="py-3 pr-4">{formatNumber(video.comments)}</td>
+                      {VIDEO_COLUMNS.filter((col) => visibleColumns.has(col.key)).map((col) => (
+                        <td key={col.key} className="py-3 pr-4">
+                          {col.format(video)}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
