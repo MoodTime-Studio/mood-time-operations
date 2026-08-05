@@ -216,12 +216,18 @@ export function DashboardClient() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
-                  <XAxis dataKey="date" stroke="#d4d4d8" fontSize={12} />
+                  <XAxis
+                    dataKey="date"
+                    stroke="#d4d4d8"
+                    fontSize={12}
+                    tickFormatter={formatAxisDate}
+                  />
                   <YAxis stroke="#d4d4d8" fontSize={12} />
                   <Tooltip
                     contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
                     labelStyle={{ color: "#f4f4f5" }}
                     itemStyle={{ color: "#f4f4f5" }}
+                    labelFormatter={(label) => formatTooltipDate(String(label))}
                   />
                   <Legend wrapperStyle={{ color: "#e4e4e7" }} />
                   <Area
@@ -242,12 +248,18 @@ export function DashboardClient() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={overview.daily}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#3f3f46" />
-                  <XAxis dataKey="date" stroke="#d4d4d8" fontSize={12} />
+                  <XAxis
+                    dataKey="date"
+                    stroke="#d4d4d8"
+                    fontSize={12}
+                    tickFormatter={formatAxisDate}
+                  />
                   <YAxis stroke="#d4d4d8" fontSize={12} />
                   <Tooltip
                     contentStyle={{ background: "#171717", border: "1px solid #52525b" }}
                     labelStyle={{ color: "#f4f4f5" }}
                     itemStyle={{ color: "#f4f4f5" }}
+                    labelFormatter={(label) => formatTooltipDate(String(label))}
                   />
                   <Legend wrapperStyle={{ color: "#e4e4e7" }} />
                   <Bar dataKey="subscribersGained" name="増加" fill="#34d399" />
@@ -364,4 +376,16 @@ function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
+
+function formatAxisDate(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAY_JA[d.getUTCDay()]})`;
+}
+
+function formatTooltipDate(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日(${WEEKDAY_JA[d.getUTCDay()]})`;
 }
